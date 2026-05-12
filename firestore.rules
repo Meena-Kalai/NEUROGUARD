@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    // Collection: users
+    // Document ID: userId (UID) or email (for custom auth)
+    // Fields: uid, email, passwordHash, displayName, role, mfaEnabled, faceRegistered, voiceRegistered, createdAt
+    //
+    // Collection: chats/{chatId}/messages
+    // Document ID: messageId
+    // Fields: senderId, receiverId, content, timestamp, encrypted
+    //
+    // Collection: vault
+    // Document ID: fileId
+    // Fields: ownerId, fileName, fileType, storagePath, secretKey, createdAt, lastAccessed
+    //
+    // Collection: logs
+    // Document ID: logId
+    // Fields: userId, eventType, details, timestamp, severity
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && (request.auth.uid == userId || (request.auth.token.email != null && request.auth.token.email.lower() == userId.lower()));
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "steffinkishore2@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'email', 'passwordHash', 'displayName', 'role', 'mfaEnabled', 'autoLock', 'faceRegistered', 'voiceRegistered', 'createdAt', 'phone', 'photoURL', 'id']) &&
+             (!('uid' in data) || (data.uid is string && data.uid.size() > 0)) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('role' in data) || data.role in ['admin', 'user']) &&
+             (!('mfaEnabled' in data) || data.mfaEnabled is bool) &&
+             (!('autoLock' in data) || data.autoLock is bool) &&
+             (!('phone' in data) || data.phone is string) &&
+             (!('photoURL' in data) || data.photoURL is string);
+    }
+
+    function isValidChatMessage(data) {
+      return hasOnlyAllowedFields(['senderId', 'receiverId', 'content', 'timestamp', 'encrypted', 'id']) &&
+             data.senderId is string && 
+             (!isAuthenticated() || data.senderId == request.auth.uid) &&
+             data.content is string && data.content.size() <= 2000;
+    }
+
+    function isValidVaultFile(data) {
+      return hasOnlyAllowedFields(['ownerId', 'fileName', 'fileType', 'storagePath', 'secretKey', 'createdAt', 'lastAccessed', 'id']) &&
+             data.ownerId is string && 
+             (!isAuthenticated() || data.ownerId == request.auth.uid) &&
+             data.fileName is string && data.fileName.size() <= 255 &&
+             data.secretKey is string && data.secretKey.size() <= 1000;
+    }
+
+    function isValidSecurityLog(data) {
+      return hasOnlyAllowedFields(['userId', 'eventType', 'details', 'timestamp', 'severity', 'id']) &&
+             data.eventType in ['login_success', 'login_failure', 'vault_access', 'threat_detected', 'security_scan'] &&
+             data.severity in ['low', 'medium', 'high', 'critical'];
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+    match /users/{userId} {
+      // Allow read for owner, admin, or unauthenticated users (for custom login check)
+      // Note: userId can be UID or email (for lookup)
+      allow read: if isOwner(userId) || isAdmin() || !isAuthenticated();
+      
+      // Allow list for unauthenticated users to search by email during login (limited to 1)
+      allow list: if !isAuthenticated() && request.query.limit == 1;
+      
+      // Allow create for authenticated users or unauthenticated users (for custom registration)
+      allow create: if (isAuthenticated() && isValidUser(request.resource.data) && 
+                       ((request.auth.uid == userId && request.resource.data.role == 'user') || isAdmin())) ||
+                       (!isAuthenticated() && isValidUser(request.resource.data) && request.resource.data.role == 'user');
+      
+      // Allow update for authenticated owner or unauthenticated user (matching email)
+      allow update: if (isAuthenticated() && isValidUser(request.resource.data) && 
+                       ((isOwner(userId) && request.resource.data.role == resource.data.role) || isAdmin())) ||
+                       (!isAuthenticated() && isValidUser(request.resource.data) && 
+                        request.resource.data.role == resource.data.role && 
+                        (userId.lower() == resource.data.email.lower() || userId == resource.data.uid));
+    }
+
+    match /chats/{chatId} {
+      allow read: if isAuthenticated() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.participants.hasAll([request.auth.uid]);
+    }
+
+    match /chats/{chatId}/messages/{messageId} {
+      allow read: if isAuthenticated() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidChatMessage(request.resource.data);
+    }
+
+    match /vault/{fileId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidVaultFile(request.resource.data);
+      allow update: if isAuthenticated() && isValidVaultFile(request.resource.data) && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /logs/{logId} {
+      // Allow read for owner, admin, or unauthenticated users (for custom auth fallback)
+      allow read: if (isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin())) ||
+                     (!isAuthenticated());
+      // Allow create for authenticated users or unauthenticated users (for custom auth logging)
+      allow create: if (isAuthenticated() && isValidSecurityLog(request.resource.data)) ||
+                       (!isAuthenticated() && isValidSecurityLog(request.resource.data));
+    }
+  }
+}

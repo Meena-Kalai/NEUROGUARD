@@ -1,0 +1,5 @@
+{
+  "name": "NeuroGuard",
+  "description": "AI-Powered Intelligent Vault & Secure Chat with Multi-Factor Authentication",
+  "requestFramePermissions": ["camera", "microphone"]
+}

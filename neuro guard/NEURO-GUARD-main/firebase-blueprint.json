@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User profile and security settings",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "passwordHash": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "mfaEnabled": { "type": "boolean" },
+        "autoLock": { "type": "boolean" },
+        "neuralLinkIntegrity": { "type": "boolean" },
+        "faceRegistered": { "type": "boolean" },
+        "faceEmbedding": { "type": "array", "items": { "type": "number" } },
+        "voiceRegistered": { "type": "boolean" },
+        "fingerprintRegistered": { "type": "boolean" },
+        "secretTypingKey": { "type": "string" },
+        "phone": { "type": "string" },
+        "countryCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Encrypted chat message",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "content": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "encrypted": { "type": "boolean" },
+        "type": { "type": "string", "enum": ["user", "ai"] },
+        "attachment": { "type": "object" },
+        "saved": { "type": "boolean" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "participants", "content", "timestamp"]
+    },
+    "VaultFile": {
+      "title": "Vault File",
+      "description": "Metadata for an encrypted file in the vault",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileType": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "secretKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastAccessed": { "type": "string", "format": "date-time" },
+        "size": { "type": "string" },
+        "isDeleted": { "type": "boolean" }
+      },
+      "required": ["ownerId", "fileName", "fileType", "storagePath", "secretKey", "isDeleted"]
+    },
+    "SecurityLog": {
+      "title": "Security Log",
+      "description": "Log of security events and alerts",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["login_success", "login_failure", "logout", "vault_access", "threat_detected", "security_scan", "password_reset_request"] },
+        "details": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] }
+      },
+      "required": ["eventType", "timestamp", "severity"]
+    },
+    "AuthRequest": {
+      "title": "Authentication Request",
+      "description": "Remote authentication request for mobile fingerprint verification",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "expired"] },
+        "token": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "deviceName": { "type": "string" },
+        "type": { "type": "string", "enum": ["auth", "enrollment"] }
+      },
+      "required": ["userId", "sessionId", "status", "createdAt", "expiresAt"]
+    },
+    "LinkingRequest": {
+      "title": "Linking Request",
+      "description": "Request to link a mobile device",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "completed", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "expiresAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "code", "status", "createdAt", "expiresAt"]
+    },
+    "LinkedDevice": {
+      "title": "Linked Device",
+      "description": "A mobile device linked to the user account",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceId": { "type": "string" },
+        "linkedAt": { "type": "string", "format": "date-time" },
+        "lastActive": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "deviceName", "deviceId", "linkedAt", "lastActive"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/chats/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Chat messages and AI interactions"
+    },
+    "/vault/{fileId}": {
+      "schema": "VaultFile",
+      "description": "Encrypted files in the vault"
+    },
+    "/logs/{logId}": {
+      "schema": "SecurityLog",
+      "description": "Security logs and alerts"
+    },
+    "/auth_requests/{requestId}": {
+      "schema": "AuthRequest",
+      "description": "Remote authentication requests"
+    },
+    "/linking_requests/{requestId}": {
+      "schema": "LinkingRequest",
+      "description": "Mobile device linking requests"
+    },
+    "/linked_devices/{deviceId}": {
+      "schema": "LinkedDevice",
+      "description": "Linked mobile devices"
+    }
+  }
+}

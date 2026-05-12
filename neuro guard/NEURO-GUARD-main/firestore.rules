@@ -1,0 +1,224 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    // Collection: users
+    // Document ID: userId (UID) or email (for custom auth)
+    // Fields: uid, email, passwordHash, displayName, role, mfaEnabled, faceRegistered, voiceRegistered, createdAt
+    //
+    // Collection: chats
+    // Document ID: messageId
+    // Fields: senderId, participants, content, timestamp, encrypted, type, attachment, saved, savedAt
+    //
+    // Collection: vault
+    // Document ID: fileId
+    // Fields: ownerId, fileName, fileType, storagePath, secretKey, createdAt, lastAccessed, size, isDeleted
+    //
+    // Collection: logs
+    // Document ID: logId
+    // Fields: userId, eventType, details, timestamp, severity
+    //
+    // Collection: auth_requests
+    // Document ID: requestId
+    // Fields: userId, sessionId, status, token, createdAt, expiresAt, deviceName
+    //
+    // Collection: linking_requests
+    // Document ID: requestId
+    // Fields: userId, code, status, createdAt, expiresAt
+    //
+    // Collection: linked_devices
+    // Document ID: deviceId
+    // Fields: userId, deviceName, deviceId, linkedAt, lastActive
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && (request.auth.uid == userId || request.auth.token.email == userId || (request.auth.token.email != null && request.auth.token.email.lower() == userId.lower()));
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+         (request.auth.token.email == "steffinkishore2@gmail.com" && request.auth.token.email_verified == true) ||
+         (request.auth.token.email == "kishore27@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'email', 'passwordHash', 'displayName', 'role', 'mfaEnabled', 'autoLock', 'neuralLinkIntegrity', 'faceRegistered', 'faceEmbedding', 'voiceRegistered', 'fingerprintRegistered', 'secretTypingKey', 'facePrintId', 'voicePrintId', 'createdAt', 'updatedAt', 'phone', 'countryCode', 'photoURL', 'id']) &&
+             (!('uid' in data) || data.uid is string) &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('role' in data) || data.role in ['admin', 'user']) &&
+             (!('mfaEnabled' in data) || data.mfaEnabled is bool) &&
+             (!('autoLock' in data) || data.autoLock is bool) &&
+             (!('neuralLinkIntegrity' in data) || data.neuralLinkIntegrity is bool) &&
+             (!('faceRegistered' in data) || data.faceRegistered is bool) &&
+             (!('faceEmbedding' in data) || (data.faceEmbedding is list)) &&
+             (!('voiceRegistered' in data) || data.voiceRegistered is bool) &&
+             (!('fingerprintRegistered' in data) || data.fingerprintRegistered is bool) &&
+             (!('secretTypingKey' in data) || data.secretTypingKey is string) &&
+             (!('phone' in data) || data.phone is string) &&
+             (!('countryCode' in data) || data.countryCode is string) &&
+             (!('photoURL' in data) || data.photoURL is string);
+    }
+
+    function isValidChatMessage(data) {
+      return hasOnlyAllowedFields(['senderId', 'participants', 'content', 'timestamp', 'encrypted', 'type', 'attachment', 'saved', 'savedAt', 'id']) &&
+             data.senderId is string && 
+             data.participants is list &&
+             data.content is string && data.content.size() <= 5000 &&
+             data.type in ['user', 'ai'] &&
+             (!('saved' in data) || data.saved is bool);
+    }
+
+    function isValidVaultFile(data) {
+      return hasOnlyAllowedFields(['ownerId', 'fileName', 'fileType', 'storagePath', 'secretKey', 'createdAt', 'lastAccessed', 'size', 'isDeleted', 'id']) &&
+             data.ownerId is string && 
+             (!isAuthenticated() || data.ownerId == request.auth.uid) &&
+             data.fileName is string && data.fileName.size() <= 255 &&
+             data.secretKey is string && data.secretKey.size() <= 1000 &&
+             data.fileType is string &&
+             data.isDeleted is bool &&
+             (!('createdAt' in data) || isValidDateString(data.createdAt)) &&
+             (!('lastAccessed' in data) || isValidDateString(data.lastAccessed)) &&
+             (!('size' in data) || data.size is string);
+    }
+
+    function isValidSecurityLog(data) {
+      return hasOnlyAllowedFields(['userId', 'eventType', 'details', 'timestamp', 'severity', 'id']) &&
+             data.eventType in ['login_success', 'login_failure', 'logout', 'vault_access', 'threat_detected', 'security_scan', 'password_reset_request'] &&
+             data.severity in ['low', 'medium', 'high', 'critical'] &&
+             data.timestamp is timestamp;
+    }
+
+    function isValidAuthRequest(data) {
+      return hasOnlyAllowedFields(['userId', 'sessionId', 'status', 'token', 'createdAt', 'expiresAt', 'deviceName', 'type', 'id']) &&
+             data.userId is string &&
+             data.sessionId is string &&
+             data.status in ['pending', 'approved', 'rejected', 'expired'] &&
+             data.type in ['auth', 'enrollment'] &&
+             (!('token' in data) || data.token is string) &&
+             data.createdAt is timestamp &&
+             data.expiresAt is timestamp &&
+             (!('deviceName' in data) || data.deviceName is string);
+    }
+
+    function isValidLinkingRequest(data) {
+      return hasOnlyAllowedFields(['userId', 'code', 'status', 'createdAt', 'expiresAt', 'id']) &&
+             data.userId is string &&
+             data.code is string && data.code.size() == 6 &&
+             data.status in ['pending', 'completed', 'expired'] &&
+             data.createdAt is timestamp &&
+             data.expiresAt is timestamp;
+    }
+
+    function isValidLinkedDevice(data) {
+      return hasOnlyAllowedFields(['userId', 'deviceName', 'deviceId', 'linkedAt', 'lastActive', 'id']) &&
+             data.userId is string &&
+             data.deviceName is string &&
+             data.deviceId is string &&
+             data.linkedAt is timestamp &&
+             data.lastActive is timestamp;
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+    match /users/{userId} {
+      // Allow read for owner, admin, or unauthenticated users (for custom login check)
+      // Note: userId can be UID or email (for lookup)
+      allow read: if isOwner(userId) || isAdmin() || !isAuthenticated();
+      
+      // Allow list for unauthenticated users to search by email during login (limited to 1)
+      allow list: if !isAuthenticated() && request.query.limit == 1;
+      
+      // Allow create for authenticated users or unauthenticated users (for custom registration)
+      allow create: if (isAuthenticated() && isValidUser(request.resource.data) && 
+                       ((request.auth.uid == userId && request.resource.data.role == 'user') || isAdmin())) ||
+                       (!isAuthenticated() && isValidUser(request.resource.data) && request.resource.data.role == 'user');
+      
+      // Allow update for authenticated owner or unauthenticated user (matching email)
+      allow update: if (isAuthenticated() && isValidUser(request.resource.data) && 
+                       ((isOwner(userId) && request.resource.data.role == resource.data.role) || isAdmin())) ||
+                       (!isAuthenticated() && isValidUser(request.resource.data) && 
+                        request.resource.data.role == resource.data.role && 
+                        (userId.lower() == resource.data.email.lower() || userId == resource.data.uid));
+    }
+
+    match /chats/{messageId} {
+      allow read: if isAuthenticated() && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if isAuthenticated() && isValidChatMessage(request.resource.data) && 
+                    request.resource.data.participants.hasAll([request.auth.uid]);
+      allow update: if isAuthenticated() && (request.auth.uid in resource.data.participants || isAdmin()) &&
+                    isValidChatMessage(request.resource.data);
+      allow delete: if isAuthenticated() && (request.auth.uid in resource.data.participants || isAdmin());
+    }
+
+    match /chats/{chatId}/messages/{messageId} {
+      allow read: if isAuthenticated() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidChatMessage(request.resource.data);
+    }
+
+    match /vault/{fileId} {
+      allow read: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidVaultFile(request.resource.data);
+      allow update: if isAuthenticated() && isValidVaultFile(request.resource.data) && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /logs/{logId} {
+      // Allow read/list for owner or admin
+      allow read, list: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      
+      // Allow create for authenticated users or unauthenticated users (for custom auth logging)
+      allow create: if (isAuthenticated() && isValidSecurityLog(request.resource.data)) ||
+                       (!isAuthenticated() && isValidSecurityLog(request.resource.data));
+    }
+
+    match /auth_requests/{requestId} {
+      allow read, list: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /linking_requests/{requestId} {
+      allow read, list: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+
+    match /linked_devices/{deviceId} {
+      allow read, list: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated() && isValidLinkedDevice(request.resource.data) && 
+                    request.resource.data.userId == request.auth.uid;
+      allow update: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin()) &&
+                    isValidLinkedDevice(request.resource.data);
+      allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+    }
+  }
+}

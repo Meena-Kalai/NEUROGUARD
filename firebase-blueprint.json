@@ -1,0 +1,80 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "User profile and security settings",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "passwordHash": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "user"] },
+        "mfaEnabled": { "type": "boolean" },
+        "faceRegistered": { "type": "boolean" },
+        "voiceRegistered": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "ChatMessage": {
+      "title": "Chat Message",
+      "description": "Encrypted chat message",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "content": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "encrypted": { "type": "boolean" }
+      },
+      "required": ["senderId", "content", "timestamp"]
+    },
+    "VaultFile": {
+      "title": "Vault File",
+      "description": "Metadata for an encrypted file in the vault",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "fileName": { "type": "string" },
+        "fileType": { "type": "string" },
+        "storagePath": { "type": "string" },
+        "secretKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "lastAccessed": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "fileName", "storagePath", "secretKey"]
+    },
+    "SecurityLog": {
+      "title": "Security Log",
+      "description": "Log of security events and alerts",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["login_success", "login_failure", "vault_access", "threat_detected"] },
+        "details": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] }
+      },
+      "required": ["eventType", "timestamp", "severity"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Chat messages between users"
+    },
+    "/vault/{fileId}": {
+      "schema": "VaultFile",
+      "description": "Encrypted files in the vault"
+    },
+    "/logs/{logId}": {
+      "schema": "SecurityLog",
+      "description": "Security logs and alerts"
+    }
+  }
+}

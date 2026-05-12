@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+@layer base {
+  .markdown-body ul {
+    @apply list-disc list-inside space-y-1 my-2;
+  }
+  .markdown-body ol {
+    @apply list-decimal list-inside space-y-1 my-2;
+  }
+  .markdown-body li {
+    @apply text-sm;
+  }
+  .markdown-body p {
+    @apply mb-2 last:mb-0;
+  }
+  .markdown-body strong {
+    @apply font-bold text-emerald-400;
+  }
+}
